@@ -18,8 +18,24 @@ export interface InstagramCredentials {
 }
 
 /** Tokens to try for the publishing flow, user token first, as Meta's upload docs specify. */
-function publishTokens(creds: InstagramCredentials): string[] {
-  return [...new Set([creds.userToken, creds.accessToken].filter((t): t is string => !!t))]
+function publishTokens(creds: InstagramCredentials, start = 0): string[] {
+  const all = [...new Set([creds.userToken, creds.accessToken].filter((t): t is string => !!t))]
+  const k = all.length ? start % all.length : 0
+  return [...all.slice(k), ...all.slice(0, k)]
+}
+
+/** How many different tokens the publishing flow can try for this account. */
+export function publishTokenCount(creds: InstagramCredentials): number {
+  return publishTokens(creds).length
+}
+
+/**
+ * True for an upload that Meta refused after the container was used: that container can't take
+ * the video any more, so the next try needs a new container (and possibly the other token).
+ */
+export function needsNewContainer(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return false
+  return err.opts.code === 'ProcessingFailedError' || err.opts.code === 'container_used' || /request processing failed|not in the status to upload/i.test(err.message)
 }
 
 /** rupload wraps the real error as JSON inside debug_info.message; pull out the readable part. */
@@ -196,9 +212,11 @@ export class InstagramClient {
 
   async createReelContainer(
     creds: InstagramCredentials,
-    opts: { caption: string; shareToFeed: boolean; coverOffsetMs: number | null }
+    opts: { caption: string; shareToFeed: boolean; coverOffsetMs: number | null },
+    /** Which token to try first (see publishTokens). */
+    tokenStart = 0
   ): Promise<{ id: string; uploadUri: string }> {
-    const tokens = publishTokens(creds)
+    const tokens = publishTokens(creds, tokenStart)
     let body: any
     for (let i = 0; i < tokens.length; i++) {
       try {
@@ -231,9 +249,11 @@ export class InstagramClient {
     uploadUri: string,
     filePath: string,
     size: number,
-    onProgress?: (fraction: number) => void
+    onProgress?: (fraction: number) => void,
+    /** Which token to try first (see publishTokens). */
+    tokenStart = 0
   ): Promise<void> {
-    const tokens = publishTokens(creds)
+    const tokens = publishTokens(creds, tokenStart)
     let lastErr: unknown
     for (let i = 0; i < tokens.length; i++) {
       try {
@@ -241,9 +261,9 @@ export class InstagramClient {
         return
       } catch (err) {
         lastErr = err
-        // rupload answers a token it doesn't accept with a generic ProcessingFailedError; try the other token.
-        if (!(err instanceof ApiError) || i === tokens.length - 1) throw err
-        if (!(err.opts.authError || err.opts.code === 'ProcessingFailedError')) throw err
+        // A refused sign-in never touches the container, so the other token can use it.
+        // Any other failure uses the container up: the caller has to start over with a new one.
+        if (!(err instanceof ApiError) || i === tokens.length - 1 || !err.opts.authError) throw err
       }
     }
     throw lastErr
@@ -277,10 +297,12 @@ export class InstagramClient {
       if (info) {
         const msg = ruploadMessage(info)
         const unauthorized = /unauthori[sz]ed|permission|token/i.test(msg)
+        const used = /not in the status to upload/i.test(msg)
         throw new ApiError(`Instagram upload failed: ${msg}`, {
           status: res.status,
-          retriable: info.retriable !== false,
-          code: info.type,
+          // Meta's upload host fails now and then ("Request processing failed"); a new container usually works.
+          retriable: unauthorized ? info.retriable !== false : true,
+          code: used ? 'container_used' : info.type,
           authError: unauthorized || undefined,
           raw: json
         })

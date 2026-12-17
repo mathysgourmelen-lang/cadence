@@ -1,0 +1,61 @@
+name: Build Cadence 1.58.1 (Instagram upload fix)
+
+# Rebuilds max's 1.58.0 app with the Instagram upload fix applied to its main process.
+on:
+  push:
+    branches: [claude/project-thread-rwrahl]
+    paths: ['patched/1.58.1/**', '.github/workflows/patch-1.58.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: patched/1.58.1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node --check out/main/index.js && node --check out/preload/index.js
+      - run: npm install --no-audit --no-fund
+      - name: Build .dmg (Apple Silicon)
+        run: npx electron-builder --mac --arm64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Verify the app bundle
+        run: |
+          ls -la dist
+          codesign --verify --deep --verbose=2 "dist/mac-arm64/Cadence.app"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "dist/mac-arm64/Cadence.app/Contents/Info.plist"
+          npx --yes @electron/asar extract "dist/mac-arm64/Cadence.app/Contents/Resources/app.asar" /tmp/check
+          grep -q "needsNewContainer" /tmp/check/out/main/index.js
+          cmp /tmp/check/out/main/index.js out/main/index.js
+      - name: Smoke test (the app starts)
+        run: |
+          "dist/mac-arm64/Cadence.app/Contents/MacOS/Cadence" --version >/dev/null 2>&1 &
+          APP=$!
+          sleep 15
+          if ! kill -0 $APP 2>/dev/null; then echo "App exited early"; wait $APP; exit 1; fi
+          kill $APP || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cadence-1.58.1-dmg
+          path: patched/1.58.1/dist/*.dmg
+          retention-days: 90
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.58.1
+          name: Cadence v1.58.1 (Instagram upload fix)
+          target_commitish: ${{ github.sha }}
+          files: patched/1.58.1/dist/*.dmg
+          overwrite_files: true
+          make_latest: false
+          body: |
+            Your 1.58.0 app with the Instagram upload fixed. Apple Silicon only.
+            When Meta's upload server refuses a video ("Request processing failed"), Cadence now starts over with a fresh upload and the other sign-in token, instead of re-sending to the used upload, which always failed with "The ig container is not in the status to upload a video".

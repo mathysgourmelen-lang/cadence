@@ -5,7 +5,7 @@
 
 import { existsSync } from 'node:fs'
 import { ApiError } from './http'
-import type { InstagramClient, InstagramCredentials } from './instagram'
+import { needsNewContainer, publishTokenCount, type InstagramClient, type InstagramCredentials } from './instagram'
 import { UPLOAD_QUOTA_COST, type YouTubeClient, type YouTubeTokens } from './youtube'
 import type { Store } from './store'
 import type { InstagramTarget, Platform, Post, TargetBase, YouTubeTarget } from '../shared/types'
@@ -236,25 +236,54 @@ export class Scheduler {
         t.error = undefined
         addLog(t, 'Creating the reel on Instagram.')
       })
-      const container = await this.deps.instagram().createReelContainer(creds, {
-        caption: post.instagram.caption,
-        shareToFeed: post.instagram.shareToFeed,
-        coverOffsetMs: post.instagram.coverOffsetMs
-      })
-      if (!this.stillActive(postId, 'instagram')) return
-      this.setIg(postId, (t) => {
-        t.containerId = container.id
-        t.containerCreatedAt = new Date(this.now()).toISOString()
-        addLog(t, 'Uploading the video.')
-      })
-      let lastEmit = 0
-      await this.deps.instagram().uploadVideo(creds, container.uploadUri, file, post.video.sizeBytes, (f) => {
-        const n = this.now()
-        if (n - lastEmit > 250 || f >= 1) {
-          lastEmit = n
-          this.deps.onProgress?.(postId, 'instagram', f)
+      // Each try gets a new container. When Meta's upload host refuses the video, try once more
+      // right away with a new container and the other token (later retries start with the other one too).
+      const tries = Math.max(1, publishTokenCount(creds))
+      const first = post.instagram.attempts ?? 0
+      for (let k = 0; k < tries; k++) {
+        const tokenStart = first + k
+        const container = await this.deps.instagram().createReelContainer(
+          creds,
+          {
+            caption: post.instagram.caption,
+            shareToFeed: post.instagram.shareToFeed,
+            coverOffsetMs: post.instagram.coverOffsetMs
+          },
+          tokenStart
+        )
+        if (!this.stillActive(postId, 'instagram')) return
+        this.setIg(postId, (t) => {
+          t.containerId = container.id
+          t.containerCreatedAt = new Date(this.now()).toISOString()
+          addLog(t, 'Uploading the video.')
+        })
+        let lastEmit = 0
+        try {
+          await this.deps.instagram().uploadVideo(
+            creds,
+            container.uploadUri,
+            file,
+            post.video.sizeBytes,
+            (f) => {
+              const n = this.now()
+              if (n - lastEmit > 250 || f >= 1) {
+                lastEmit = n
+                this.deps.onProgress?.(postId, 'instagram', f)
+              }
+            },
+            tokenStart
+          )
+          break
+        } catch (err) {
+          if (k === tries - 1 || !needsNewContainer(err) || !this.stillActive(postId, 'instagram')) throw err
+          const msg = (err as Error).message
+          this.setIg(postId, (t) => {
+            t.containerId = undefined
+            t.progress = 0
+            addLog(t, `${msg} Trying again with a new upload.`, 'error')
+          })
         }
-      })
+      }
       if (!this.stillActive(postId, 'instagram')) return
       this.setIg(postId, (t) => {
         t.state = 'processing'

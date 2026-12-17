@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1672 941" width="1672" height="941" fill="none">
+  <!-- Coordinates follow the two elevated tracks in the bundled city plate. -->
+  <defs>
+    <path id="outbound" pathLength="100" d="M807 689 C908 676 1008 670 1110 673 S1430 706 1678 754"/>
+    <path id="inbound" pathLength="100" d="M1676 723 Q1500 701 1312 686 T1048 673 Q928 675 827 687"/>
+    <g id="train">
+      <use href="#outbound" stroke="#ff3b97" stroke-width="7" opacity=".35"/>
+      <use href="#outbound" stroke="#ffd6ea" stroke-width="2"/>
+    </g>
+  </defs>
+  <g stroke-linecap="round">
+    <use href="#train" stroke-dasharray="9 125">
+      <animate attributeName="stroke-dashoffset" values="10;-100;-124" keyTimes="0;.76;1" dur="5.6s" repeatCount="indefinite"/>
+    </use>
+    <use href="#inbound" stroke="#9cfff5" stroke-width="2.8" stroke-dasharray="5 130">
+      <animate attributeName="stroke-dashoffset" values="6;-100;-129" keyTimes="0;.7;1" dur="7s" begin="-3s" repeatCount="indefinite"/>
+    </use>
+  </g>
+</svg>

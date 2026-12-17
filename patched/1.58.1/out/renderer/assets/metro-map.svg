@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="100" viewBox="0 0 600 100" fill="none">
+ <defs>
+  <path id="jade" d="M-15 76H103Q113 76 120 69L154 35Q161 28 171 28H339Q349 28 356 35L376 55Q383 62 393 62H620"/>
+  <path id="rose" d="M-15 89H201Q211 89 218 82L252 48Q259 41 269 41H420Q430 41 437 34L459 12Q466 5 476 5H620"/>
+ </defs>
+ <g stroke-width="2"><use href="#jade" stroke="#5eeed5" opacity=".42"/><use href="#rose" stroke="#ff7da9" opacity=".33"/></g>
+ <g fill="#0b1a24" stroke="#96fde6" stroke-width="2"><circle cx="58" cy="76" r="4"/><circle cx="202" cy="28" r="4"/><circle cx="307" cy="28" r="5"/><circle cx="491" cy="62" r="4"/></g>
+ <path d="M307 33v8" stroke="#bbd6de" stroke-width="2"/><circle cx="307" cy="41" r="4" fill="#131c28" stroke="#ffacc4" stroke-width="2"/>
+ <g><circle r="6" fill="#8effeb" opacity=".24"/><circle r="2.7" fill="#d7fff9"/><animateMotion dur="7s" repeatCount="indefinite"><mpath href="#jade"/></animateMotion></g>
+ <g><circle r="4.8" fill="#ff82ab" opacity=".23"/><circle r="2.2" fill="#ffc7db"/><animateMotion dur="10s" keyPoints="1;0" keyTimes="0;1" calcMode="linear" repeatCount="indefinite"><mpath href="#rose"/></animateMotion></g>
+</svg>

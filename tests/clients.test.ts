@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { InstagramClient } from '../src/main/instagram'
+import { InstagramClient, needsNewContainer } from '../src/main/instagram'
 import { YouTubeClient } from '../src/main/youtube'
 import { ApiError } from '../src/main/http'
 
@@ -91,18 +91,47 @@ describe('InstagramClient', () => {
 
   it('reports rupload debug_info failures', async () => {
     handler = (_r, res) => json(res, 400, { debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'Bad file' } })
-    await expect(ig().uploadVideo(creds, `${base}/rup/x`, video, VIDEO_SIZE)).rejects.toMatchObject({ message: expect.stringContaining('Bad file'), retriable: false })
+    // Meta's upload host fails now and then; a fresh container usually works, so it's worth retrying.
+    await expect(ig().uploadVideo(creds, `${base}/rup/x`, video, VIDEO_SIZE)).rejects.toMatchObject({ message: expect.stringContaining('Bad file'), retriable: true })
   })
 
-  it('uploads with the user token first and falls back to the Page token', async () => {
+  it('does not reuse a container that refused the upload (it is used up)', async () => {
     log.length = 0
     handler = (r, res) =>
       r.headers.authorization === 'OAuth USER_TOKEN'
         ? json(res, 400, { debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'Request processing failed' } })
         : json(res, 200, { success: true, message: 'Upload successful.' })
+    const err = await ig()
+      .uploadVideo({ ...creds, userToken: 'USER_TOKEN' }, `${base}/rup/x`, video, VIDEO_SIZE)
+      .catch((e) => e)
+    expect(log.map((r) => r.headers.authorization)).toEqual(['OAuth USER_TOKEN'])
+    expect(needsNewContainer(err)).toBe(true)
+    expect(err.retriable).toBe(true)
+  })
+
+  it('uploads with the Page token first when asked to', async () => {
+    log.length = 0
+    handler = (_r, res) => json(res, 200, { success: true, message: 'Upload successful.' })
+    await ig().uploadVideo({ ...creds, userToken: 'USER_TOKEN' }, `${base}/rup/x`, video, VIDEO_SIZE, undefined, 1)
+    expect(log.map((r) => r.headers.authorization)).toEqual(['OAuth PAGE_TOKEN'])
+    expect(log[0].body.equals(bytes)).toBe(true)
+  })
+
+  it('tries the other token on the same container when the first one is refused as unauthorized', async () => {
+    log.length = 0
+    handler = (r, res) =>
+      r.headers.authorization === 'OAuth USER_TOKEN'
+        ? json(res, 400, { debug_info: { retriable: false, type: 'ProcessingFailedError', message: '{"error":{"message":"unauthorized user request"}}' } })
+        : json(res, 200, { success: true, message: 'Upload successful.' })
     await ig().uploadVideo({ ...creds, userToken: 'USER_TOKEN' }, `${base}/rup/x`, video, VIDEO_SIZE)
     expect(log.map((r) => r.headers.authorization)).toEqual(['OAuth USER_TOKEN', 'OAuth PAGE_TOKEN'])
-    expect(log[1].body.equals(bytes)).toBe(true)
+  })
+
+  it('marks a used-up container', async () => {
+    handler = (_r, res) => json(res, 400, { debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'The ig container is not in the status to upload a video' } })
+    const err = await ig().uploadVideo(creds, `${base}/rup/x`, video, VIDEO_SIZE).catch((e) => e)
+    expect(err.opts.code).toBe('container_used')
+    expect(needsNewContainer(err)).toBe(true)
   })
 
   it('shows the inner rupload error message', async () => {

@@ -35,13 +35,20 @@ class FakeIG {
   failPublish: ApiError | null = null
   failCreate: ApiError | null = null
   containerStatusOverride: string | null = null
-  async createReelContainer() {
+  tokenStarts: number[] = []
+  uploadFail: ApiError[] = []
+  async createReelContainer(_c: unknown, _o: unknown, tokenStart = 0) {
     this.calls.push('create')
+    this.tokenStarts.push(tokenStart)
     if (this.failCreate) throw this.failCreate
-    return { id: `C${this.calls.length}`, uploadUri: 'https://up/x' }
+    return { id: `C${this.calls.length}`, uploadUri: `https://up/C${this.calls.length}` }
   }
-  async uploadVideo(_c: unknown, _u: string, _f: string, _s: number, p?: (f: number) => void) {
+  uploadedTo: string[] = []
+  async uploadVideo(_c: unknown, u: string, _f: string, _s: number, p?: (f: number) => void) {
     this.calls.push('upload')
+    this.uploadedTo.push(u)
+    const e = this.uploadFail.shift()
+    if (e) throw e
     p?.(0.5)
     p?.(1)
   }
@@ -611,5 +618,47 @@ describe('YouTube comments', () => {
 
   it('rejects too many comments', () => {
     expect(() => savePost(store, ytOnly({ comments: Array.from({ length: 11 }, (_, i) => `c${i}`) }), clock)).toThrow(PostError)
+  })
+})
+
+describe('Instagram upload failures', () => {
+  const processingFailed = () => new ApiError('Instagram upload failed: Request processing failed', { retriable: true, code: 'ProcessingFailedError' })
+  const igOnly = () => input({ scheduledAt: null, youtube: { enabled: false, title: '', description: '', tags: [], privacy: 'public', madeForKids: false, categoryId: '22', mode: 'native' } })
+
+  it('starts over with a new container and the other token when Meta refuses the upload', async () => {
+    store.setIgSecret('IG', { accessToken: 'tok', userToken: 'user' })
+    ig.uploadFail = [processingFailed()]
+    const p = savePost(store, igOnly(), clock)
+    await step()
+    expect(ig.calls.slice(0, 4)).toEqual(['create', 'upload', 'create', 'upload'])
+    expect(ig.tokenStarts.slice(0, 2)).toEqual([0, 1])
+    expect(ig.uploadedTo[0]).not.toBe(ig.uploadedTo[1])
+    expect(store.getPost(p.id)!.instagram.state).toBe('published')
+  })
+
+  it('retries later with a new container (never the used one) when both tries fail', async () => {
+    store.setIgSecret('IG', { accessToken: 'tok', userToken: 'user' })
+    ig.uploadFail = [processingFailed(), new ApiError('Instagram upload failed: The ig container is not in the status to upload a video', { retriable: true, code: 'container_used' })]
+    const p = savePost(store, igOnly(), clock)
+    await step()
+    let t = store.getPost(p.id)!.instagram
+    expect(t.state).toBe('scheduled')
+    expect(t.attempts).toBe(1)
+    expect(t.nextAttemptAt).toBeTruthy()
+    clock = Date.parse(t.nextAttemptAt!) + 1000
+    await step()
+    t = store.getPost(p.id)!.instagram
+    expect(t.state).toBe('published')
+    expect(new Set(ig.uploadedTo).size).toBe(ig.uploadedTo.length)
+    // The retry starts with the other token.
+    expect(ig.tokenStarts[2]).toBe(1)
+  })
+
+  it('with only one token, a refused upload is retried later', async () => {
+    ig.uploadFail = [processingFailed()]
+    const p = savePost(store, igOnly(), clock)
+    await step()
+    expect(ig.calls).toEqual(['create', 'upload'])
+    expect(store.getPost(p.id)!.instagram.state).toBe('scheduled')
   })
 })
