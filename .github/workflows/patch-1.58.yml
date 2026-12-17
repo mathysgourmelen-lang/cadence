@@ -12,7 +12,14 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-15
+    # Apple's arm64 runners are short on capacity, so try several Mac runners at once.
+    # Each builds the same arm64 DMG; whichever finishes first publishes it.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-14, macos-15-intel, macos-13]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: patched/1.58.1
@@ -36,6 +43,7 @@ jobs:
           grep -q "needsNewContainer" /tmp/check/out/main/index.js
           cmp /tmp/check/out/main/index.js out/main/index.js
       - name: Smoke test (the app starts)
+        if: runner.arch == 'ARM64'
         run: |
           "dist/mac-arm64/Cadence.app/Contents/MacOS/Cadence" --version >/dev/null 2>&1 &
           APP=$!
@@ -44,7 +52,7 @@ jobs:
           kill $APP || true
       - uses: actions/upload-artifact@v4
         with:
-          name: Cadence-1.58.1-dmg
+          name: Cadence-1.58.1-dmg-${{ matrix.os }}
           path: patched/1.58.1/dist/*.dmg
           retention-days: 90
       - name: Publish release
