@@ -28,6 +28,9 @@ export interface SchedulerDeps {
 }
 
 const MAX_ATTEMPTS = 6
+/** Retries for an Instagram upload that Meta's upload host refused (each try uses two fresh uploads). */
+export const FLAKY_UPLOAD_ATTEMPTS = 24
+const FLAKY_UPLOAD_MAX_WAIT_MS = 10 * 60 * 1000
 const CONTAINER_MAX_AGE_MS = 23 * 3600 * 1000
 /** A post this late when the app (re)starts counts as "missed". */
 const MISSED_AFTER_MS = 5 * 60 * 1000
@@ -730,8 +733,13 @@ export class Scheduler {
       t.attempts = (t.attempts ?? 0) + 1
       t.progress = undefined
       t.error = e.message
-      if (e.retriable && t.attempts < MAX_ATTEMPTS) {
-        const wait = Math.max(backoffMs(t.attempts), e.opts.retryAfter ? e.opts.retryAfter.getTime() - now : 0)
+      // Meta's upload host refuses uploads at random ("Request processing failed"); the same video goes
+      // through on a later try. Keep trying for about three hours, at most 10 minutes apart.
+      const flaky = platform === 'instagram' && needsNewContainer(e)
+      const limit = flaky ? FLAKY_UPLOAD_ATTEMPTS : MAX_ATTEMPTS
+      if (e.retriable && t.attempts < limit) {
+        const backoff = flaky ? Math.min(backoffMs(t.attempts), FLAKY_UPLOAD_MAX_WAIT_MS) : backoffMs(t.attempts)
+        const wait = Math.max(backoff, e.opts.retryAfter ? e.opts.retryAfter.getTime() - now : 0)
         t.state = retryState
         t.nextAttemptAt = new Date(now + wait).toISOString()
         addLog(t, `${e.message} Retrying ${wait >= 3600_000 ? 'later' : `in ${Math.round(wait / 60_000) || 1} min`}.`, 'error')

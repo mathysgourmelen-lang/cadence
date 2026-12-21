@@ -654,6 +654,38 @@ describe('Instagram upload failures', () => {
     expect(ig.tokenStarts[2]).toBe(1)
   })
 
+  it('keeps retrying refused uploads for hours, at most 10 minutes apart, before giving up', async () => {
+    const p = savePost(store, igOnly(), clock)
+    for (let i = 0; i < 40; i++) ig.uploadFail.push(processingFailed())
+    let gaps: number[] = []
+    for (let i = 0; i < 30; i++) {
+      await step()
+      const t = store.getPost(p.id)!.instagram
+      if (t.state === 'failed') break
+      const next = Date.parse(t.nextAttemptAt!)
+      gaps.push(next - clock)
+      clock = next + 1000
+    }
+    const t = store.getPost(p.id)!.instagram
+    expect(t.state).toBe('failed')
+    expect(t.attempts).toBe(24)
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(10 * 60_000)
+    expect(gaps.reduce((a, b) => a + b, 0)).toBeGreaterThan(3 * 3600_000)
+    expect(notes).toContain('Instagram post failed')
+  })
+
+  it('still gives up after 6 tries on other errors', async () => {
+    const p = savePost(store, igOnly(), clock)
+    for (let i = 0; i < 10; i++) ig.uploadFail.push(new ApiError('Network error: fetch failed', { retriable: true }))
+    for (let i = 0; i < 10; i++) {
+      await step()
+      const t = store.getPost(p.id)!.instagram
+      if (t.state === 'failed') break
+      clock = Date.parse(t.nextAttemptAt!) + 1000
+    }
+    expect(store.getPost(p.id)!.instagram.attempts).toBe(6)
+  })
+
   it('with only one token, a refused upload is retried later', async () => {
     ig.uploadFail = [processingFailed()]
     const p = savePost(store, igOnly(), clock)

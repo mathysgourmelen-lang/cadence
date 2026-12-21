@@ -1,0 +1,72 @@
+{
+  "name": "cadence",
+  "productName": "Cadence",
+  "version": "1.58.2",
+  "description": "Schedule and publish Instagram Reels and YouTube Shorts from your Mac.",
+  "main": "./out/main/index.js",
+  "author": "max",
+  "license": "UNLICENSED",
+  "private": true,
+  "homepage": "https://github.com/mathysgourmelen-lang/cadence",
+  "devDependencies": {
+    "electron": "38.8.6",
+    "electron-builder": "26.0.20"
+  },
+  "build": {
+    "appId": "app.cadence.scheduler",
+    "productName": "Cadence",
+    "copyright": "© 2026 max",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "resources/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.social-networking",
+      "icon": "build/CadenceBlack.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "darkModeSupport": true,
+      "artifactName": "Cadence-${version}-${arch}.${ext}",
+      "extendInfo": {
+        "LSUIElement": false,
+        "NSHumanReadableCopyright": "© 2026 max"
+      }
+    },
+    "dmg": {
+      "title": "Cadence ${version}",
+      "artifactName": "Cadence-${version}-${arch}.${ext}",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 450,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 600,
+        "height": 400
+      }
+    },
+    "publish": null
+  }
+}

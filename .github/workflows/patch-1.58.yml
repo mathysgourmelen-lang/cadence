@@ -1,10 +1,10 @@
-name: Build Cadence 1.58.1 (Instagram upload fix)
+name: Build Cadence 1.58.2 (Instagram upload fix)
 
 # Rebuilds max's 1.58.0 app with the Instagram upload fix applied to its main process.
 on:
   push:
     branches: [claude/project-thread-rwrahl]
-    paths: ['patched/1.58.1/**', '.github/workflows/patch-1.58.yml']
+    paths: ['patched/1.58.2/**', '.github/workflows/patch-1.58.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: patched/1.58.1
+        working-directory: patched/1.58.2
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,6 +41,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "dist/mac-arm64/Cadence.app/Contents/Info.plist"
           npx --yes @electron/asar extract "dist/mac-arm64/Cadence.app/Contents/Resources/app.asar" /tmp/check
           grep -q "needsNewContainer" /tmp/check/out/main/index.js
+          grep -q "FLAKY_UPLOAD_ATTEMPTS" /tmp/check/out/main/index.js
           cmp /tmp/check/out/main/index.js out/main/index.js
       - name: Smoke test (the app starts)
         if: runner.arch == 'ARM64'
@@ -52,18 +53,19 @@ jobs:
           kill $APP || true
       - uses: actions/upload-artifact@v4
         with:
-          name: Cadence-1.58.1-dmg-${{ matrix.os }}
-          path: patched/1.58.1/dist/*.dmg
+          name: Cadence-1.58.2-dmg-${{ matrix.os }}
+          path: patched/1.58.2/dist/*.dmg
           retention-days: 90
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.58.1
-          name: Cadence v1.58.1 (Instagram upload fix)
+          tag_name: v1.58.2
+          name: Cadence v1.58.2 (Instagram upload fix)
           target_commitish: ${{ github.sha }}
-          files: patched/1.58.1/dist/*.dmg
+          files: patched/1.58.2/dist/*.dmg
           overwrite_files: true
           make_latest: false
           body: |
             Your 1.58.0 app with the Instagram upload fixed. Apple Silicon only.
+            1.58.2: when Meta's upload server keeps refusing a video, Cadence keeps trying for about three hours (at most 10 minutes apart) instead of giving up after a few tries.
             When Meta's upload server refuses a video ("Request processing failed"), Cadence now starts over with a fresh upload and the other sign-in token, instead of re-sending to the used upload, which always failed with "The ig container is not in the status to upload a video".
